@@ -4,9 +4,7 @@ Manifest schema versions are tracked separately from package versions and are
 published at <https://waterpark.dkrz.de/blobmap/>. A consumer must reject a
 schema version it does not know rather than attempt to read it.
 
-## Unreleased
-
-### v0.6.0
+## v0.6.0
 
 * v3 coordinates are detected. zarr v3 keeps dimension names in the
   `dimension_names` field of `zarr.json`; only the v2 attribute
