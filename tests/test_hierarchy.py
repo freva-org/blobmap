@@ -72,6 +72,44 @@ def test_datatree_coordinates_are_detected(store):
     assert not arrays["tas"].is_coordinate
 
 
+def sharded_healpix() -> list[ArraySpec]:
+    """A sharded v3 HEALPix store as zarr-python writes it: coordinates and
+    data both sharded, dimension names in zarr.json."""
+    return [
+        ArraySpec("time", (780,), (780,), inner_chunks=(78,), dimensions=["time"]),
+        ArraySpec("cell", (3072,), (3072,), inner_chunks=(768,),
+                  dimensions=["cell"]),
+        ArraySpec("tas", (780, 3072), (156, 3072), inner_chunks=(12, 3072),
+                  dimensions=["time", "cell"]),
+    ]
+
+
+def test_v3_sharded_coordinates_are_detected(store):
+    """The layout the hub serves. Before dimension_names was read, every
+    coordinate here looked like data, and only t_hot kept it off tape."""
+    write_store(store, "s", sharded_healpix())
+    arrays = {a.path: a for a in read_arrays(store, "s")}
+    assert arrays["time"].is_coordinate
+    assert arrays["cell"].is_coordinate
+    tas = arrays["tas"]
+    assert not tas.is_coordinate
+    assert tas.shards == (156, 3072) and tas.chunks == (12, 3072)
+    assert tas.nobjects == tas.nobjects_seen == 5       # one object per shard
+
+
+def test_v3_legacy_attribute_still_counts(store):
+    """Some converters carry the v2 _ARRAY_DIMENSIONS attribute into v3."""
+    write_store(store, "s", [ArraySpec("time", (780,), (780,), dimensions=["time"],
+                                       legacy_v3_attrs=True)])
+    assert read_arrays(store, "s")[0].is_coordinate
+
+
+def test_v3_dimension_names_must_match_the_array(store):
+    """A 1-d array named after another dimension is data, not a coordinate."""
+    write_store(store, "s", [ArraySpec("mask", (780,), (780,), dimensions=["time"])])
+    assert not read_arrays(store, "s")[0].is_coordinate
+
+
 def test_coordinate_without_zattrs_falls_back_to_size(store):
     """Foreign data not written by xarray has no _ARRAY_DIMENSIONS at all.
     The flag reads False, and t_hot is what keeps it hot."""

@@ -190,7 +190,8 @@ blob state rather than keys.
   the one place where tiering reality feeds back into the manifest.
 * Kerchunk/virtualizarr references pointing into archived targets break
   silently. There is no concept of that dependency edge here.
-* Coordinate detection needs `_ARRAY_DIMENSIONS`, which only exists if xarray
-  wrote the store. For anything else the flag reads `False` and only `t_hot`
-  keeps the coordinate on disk. That is fine at the default threshold and
-  wrong the moment someone lowers it.
+* Coordinate detection needs dimension names: `dimension_names` in a v3
+  `zarr.json`, or xarray's `_ARRAY_DIMENSIONS` attribute in v2. A store with
+  neither reads `False` and only `t_hot` keeps the coordinate on disk. That
+  is fine at the default threshold and wrong the moment someone lowers it,
+  or for a coordinate larger than it, such as `cell` at a high HEALPix zoom.

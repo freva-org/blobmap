@@ -235,7 +235,8 @@ def read_arrays(
 
     # v2 keeps attributes in a separate .zattrs object, so _ARRAY_DIMENSIONS
     # is invisible unless we read it. Without this every v2 coordinate looks
-    # like a plain array, and only the size rule keeps it off tape.
+    # like a plain array, and only the size rule keeps it off tape. (v3 needs
+    # no extra read: dimension_names is inside zarr.json.)
     attributes: dict[str, dict[str, Any]] = {}
     for key in metadata_keys:
         if posixpath.basename(key) != V2_ATTRS:
@@ -483,14 +484,20 @@ def _is_coordinate(root: str, meta: dict[str, Any], shape: tuple[int, ...]) -> b
 
     Coordinates must stay hot, or opening the store hits tape.
 
-    In v3 the attributes are inline in `zarr.json`; in v2 they live in a
-    separate `.zattrs`, which `read_arrays` folds in under the same key so
-    this has one code path.
+    Dimension names live in different places by format:
 
-    `_ARRAY_DIMENSIONS` only exists if xarray wrote the store. For foreign
-    data we fall back to the size rule, which catches these in practice since
-    coordinates are almost always well under `t_hot_bytes` -- but the flag
-    itself will read `False`, which matters if that threshold is ever lowered.
+    * zarr v3: the top-level `dimension_names` field of `zarr.json`. This is
+      what zarr-python and xarray write, sharded or not.
+    * zarr v2: xarray's `_ARRAY_DIMENSIONS` attribute, in a separate
+      `.zattrs` that `read_arrays` folds in under `attributes`.
+
+    `dimension_names` wins when present. `_ARRAY_DIMENSIONS` is still read
+    for v3 too, because some converters carried the v2 attribute over.
+
+    Foreign data with neither falls back to the size rule, which catches
+    coordinates in practice since they are usually well under `t_hot_bytes`
+    -- but the flag itself reads `False`, which matters if that threshold is
+    lowered, or for a large coordinate such as `cell` at a high HEALPix zoom.
 
     Args:
         root: Array path relative to the scope.
@@ -502,23 +509,28 @@ def _is_coordinate(root: str, meta: dict[str, Any], shape: tuple[int, ...]) -> b
         after itself.
 
     Example:
+        >>> _is_coordinate("zoom_9/time", {"dimension_names": ["time"]}, (780,))
+        True
         >>> _is_coordinate("zoom_9/time",
         ...                {"attributes": {"_ARRAY_DIMENSIONS": ["time"]}},
         ...                (780,))
         True
-        >>> _is_coordinate("zoom_9/tas",
-        ...                {"attributes": {"_ARRAY_DIMENSIONS": ["time"]}},
+        >>> _is_coordinate("zoom_9/tas", {"dimension_names": ["time", "cell"]},
         ...                (780, 4))
         False
+        >>> _is_coordinate("zoom_9/time", {"dimension_names": [None]}, (780,))
+        False
     """
-    attributes = meta.get("attributes") or meta.get("_ARRAY_DIMENSIONS")
-    if isinstance(attributes, dict):
-        dims = attributes.get("_ARRAY_DIMENSIONS")
-    else:
-        dims = attributes
+    dims = meta.get("dimension_names")
     if not dims:
+        attributes = meta.get("attributes")
+        if isinstance(attributes, dict):
+            dims = attributes.get("_ARRAY_DIMENSIONS")
+        if not dims:
+            dims = meta.get("_ARRAY_DIMENSIONS")
+    if not isinstance(dims, list) or not dims:
         return False
-    return len(shape) == 1 and list(dims) == [posixpath.basename(root)]
+    return len(shape) == 1 and dims == [posixpath.basename(root)]
 
 
 def _is_array(meta: dict[str, Any]) -> bool:
