@@ -28,6 +28,9 @@ class ArraySpec:
     dimensions: list[str] = field(default_factory=list)
     bytes_per_object: int = 64
     written: int | None = None             # write only the first N objects
+    # v3 only: put dimension names in the v2-style _ARRAY_DIMENSIONS
+    # attribute instead of `dimension_names`, as some converters do
+    legacy_v3_attrs: bool = False
 
     @property
     def grid(self) -> tuple[int, ...]:
@@ -79,12 +82,21 @@ def write_store(store: Any, scope: str, arrays: list[ArraySpec], *,
 def _v3_metadata(spec: ArraySpec, separator: str, v2_keys: bool) -> dict[str, Any]:
     codecs: list[dict[str, Any]] = [{"name": "bytes", "configuration": {}}]
     if spec.inner_chunks:
+        # the shape zarr-python writes: the shard is the object, the inner
+        # chunks and their index are inside it
         codecs = [{"name": "sharding_indexed",
-                   "configuration": {"chunk_shape": list(spec.inner_chunks)}}]
+                   "configuration": {
+                       "chunk_shape": list(spec.inner_chunks),
+                       "codecs": [{"name": "bytes",
+                                   "configuration": {"endian": "little"}}],
+                       "index_codecs": [{"name": "bytes",
+                                         "configuration": {"endian": "little"}},
+                                        {"name": "crc32c"}],
+                       "index_location": "end"}}]
     encoding = ({"name": "v2", "configuration": {"separator": separator}}
                 if v2_keys else
                 {"name": "default", "configuration": {"separator": "/"}})
-    return {
+    meta: dict[str, Any] = {
         "zarr_format": 3,
         "node_type": "array",
         "shape": list(spec.shape),
@@ -94,9 +106,16 @@ def _v3_metadata(spec: ArraySpec, separator: str, v2_keys: bool) -> dict[str, An
         "chunk_key_encoding": encoding,
         "codecs": codecs,
         "fill_value": 0,
-        "attributes": ({"_ARRAY_DIMENSIONS": spec.dimensions}
-                       if spec.dimensions else {}),
+        "attributes": {},
     }
+    # zarr v3 keeps dimension names in zarr.json itself, not in attributes:
+    # this is what zarr-python and xarray write (checked against the real
+    # library in test_zarr_python.py)
+    if spec.dimensions and spec.legacy_v3_attrs:
+        meta["attributes"] = {"_ARRAY_DIMENSIONS": spec.dimensions}
+    elif spec.dimensions:
+        meta["dimension_names"] = spec.dimensions
+    return meta
 
 
 def _v2_metadata(spec: ArraySpec, separator: str) -> dict[str, Any]:

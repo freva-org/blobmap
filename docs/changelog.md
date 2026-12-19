@@ -4,6 +4,21 @@ Manifest schema versions are tracked separately from package versions and are
 published at <https://waterpark.dkrz.de/blobmap/>. A consumer must reject a
 schema version it does not know rather than attempt to read it.
 
+## Unreleased
+
+### v0.6.0
+
+* v3 coordinates are detected. zarr v3 keeps dimension names in the
+  `dimension_names` field of `zarr.json`; only the v2 attribute
+  `_ARRAY_DIMENSIONS` was read, so in every v3 store, sharded or not, each
+  coordinate looked like data and only `t_hot_bytes` kept it off tape. A
+  HEALPix `cell` coordinate at zoom 10 (~100 MB) is over that threshold and
+  was archivable. The v2 attribute is still read as a fallback.
+* The test fixtures wrote v3 dimension names into `attributes`, where
+  zarr-python never puts them, which is why the suite did not notice. They
+  now write `dimension_names`, and a new cross-check against zarr-python
+  (`tests/test_zarr_python.py`, skipped without zarr 3) catches such drift.
+
 ## v0.5.0
 
 First release.
@@ -77,7 +92,7 @@ once tape copies exist.
 
 * Coordinate detection needs `_ARRAY_DIMENSIONS`. For stores not written by
   xarray the flag reads false and only `t_hot_bytes` keeps the coordinate on
-  disk.
+  disk. (Also true of every v3 store in this release; fixed since.)
 * Scopes are bucket-relative, so a blob identifier is only meaningful paired
   with a bucket name. A consumer needs one resolver per bucket.
 * Pins cannot be reconstructed by re-scanning. Back the manifest bucket up.

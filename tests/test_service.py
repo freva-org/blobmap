@@ -129,3 +129,26 @@ def test_concurrent_write_is_skipped_not_lost(store, memory, tiny):
     write_store(store, "s.zarr", [ArraySpec("psl", (40, 4, 4), (10, 4, 4))])
     result = partition_store(store, StaleStore(memory), "s.zarr", policy=tiny)
     assert not result.written
+
+
+def test_sharded_v3_coordinates_stay_hot_without_the_size_rule(store, memory):
+    """With t_hot at 0 only detection keeps coordinates off tape. A HEALPix
+    `cell` at zoom 10 is ~100 MB, far over the default t_hot, so this is the
+    case that matters in production."""
+    from blobmap import Trie
+    from tests.test_hierarchy import sharded_healpix
+
+    write_store(store, "hub/s.zarr", sharded_healpix())
+    ms = ManifestStore(memory, "blobmap")
+    policy = Policy(t_max_bytes=128, t_hot_bytes=0, pow2_floor=1_000_000)
+    manifest = partition_store(store, ms, "hub/s.zarr", policy=policy).manifest
+
+    prefixes = {p for b in manifest.blobs for p in b.prefixes}
+    assert not any(p.startswith(("time", "cell")) for p in prefixes), prefixes
+
+    trie = Trie()
+    trie.add(manifest)
+    for key in ("hub/s.zarr/time/c/0", "hub/s.zarr/cell/c/0"):
+        assert not trie.lookup(key).archivable, key
+    shards = [trie.lookup(f"hub/s.zarr/tas/c/{i}/0") for i in range(5)]
+    assert all(r.archivable for r in shards)

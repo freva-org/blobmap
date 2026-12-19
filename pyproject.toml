@@ -45,6 +45,7 @@ tests = [
     "pytest-cov",
     "jsonschema",       # cross-checks the hand-written schema walker
     "rich-argparse",    # so the themed help path is exercised, not skipped
+    "zarr>=3",          # cross-checks zarrgen against real zarr output
 ]
 docs = [
     "mkdocs>=1.6,<2",
